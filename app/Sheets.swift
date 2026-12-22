@@ -124,6 +124,9 @@ final class TransferSheet: Sheet {
 
     private var target: Config? { (to.value as? Int).flatMap { targets.indices.contains($0) ? targets[$0] : nil } }
 
+    func show(builtin: Bool) {
+        if let i = targets.firstIndex(where: { $0.builtin == builtin }) { to.selectItem(at: i); update() }
+    }
     private func update() {
         go.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let cancel = Key(Names.label("Cancel", "Cancel")) { [weak self] in self?.close() }

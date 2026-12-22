@@ -158,10 +158,34 @@ enum SelfTest {
         let w = MainWindow(); w.load(c)
         guard let e = w.editor, let i = e.rows.firstIndex(where: { $0["keyPath"] != nil }) else { results.append(("window", false, "nothing opened")); return }
         w.table.selectRowIndexes([i], byExtendingSelection: false)
+        w.showAdvanced(true)
         w.window?.contentView?.layoutSubtreeIfNeeded()
         let cell = w.table.view(atColumn: 3, row: i, makeIfNecessary: true) as? NSTableCellView
         let ok = w.table.numberOfRows == e.rows.count && cell?.textField?.stringValue == Row.actionTitle(e.rows[i]) && !w.actionMenu(e.rows[i]).items.isEmpty
         results.append(("window: table, cells and menus", ok, "\(e.rows.count) rows"))
+        shot(w.window, "advanced")
+        if Names.available {                         // the same menu entries a click chooses, then the same save as Done
+            func pick(_ m: NSMenu, _ value: String) { if let n = m.items.firstIndex(where: { $0.representedObject as? String == value }) { m.performActionForItem(at: n) } }
+            pick(w.targetMenu(e.rows[i]), "turntable4"); w.table.selectRowIndexes([i], byExtendingSelection: false)
+            pick(w.actionMenu(e.rows[i]), Row.isFader(e.rows[i]) ? "highEQ" : "reverse")
+            let want = "turntable4." + (Row.isFader(e.rows[i]) ? "highEQ" : "reverse"), saved = w.save()
+            let r = ((try? Files.load(c.url))?["controls"] as? [Dict]) ?? []
+            let title = (w.table.view(atColumn: 3, row: i, makeIfNecessary: true) as? NSTableCellView)?.textField?.stringValue ?? ""
+            results.append(("window: an edit through the menus is in the file", saved && r.indices.contains(i) && r[i]["keyPath"] as? String == want && title == Names.title(want), "\(want) = \(title)"))
+            shot(w.window, "edited")
+        }
+        let m = ManageSheet(w); shot(m.window, "manage")
+        w.table.selectRowIndexes(IndexSet(i..<min(i + 3, e.rows.count)), byExtendingSelection: false)
+        let t = TransferSheet(w); shot(t.window, "transfer"); t.show(builtin: true); shot(t.window, "transfer-built-in")
+    }
+
+    /// Pictures of the app's own windows, only when asked: DJAYMAP_SHOTS=<folder>.
+    static func shot(_ w: NSWindow?, _ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["DJAYMAP_SHOTS"], let v = w?.contentView?.superview else { return }
+        v.layoutSubtreeIfNeeded()
+        guard let b = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: b)
+        try? b.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
     }
 
     static func report() -> Int32 {

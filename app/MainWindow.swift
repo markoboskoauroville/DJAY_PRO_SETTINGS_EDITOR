@@ -58,6 +58,7 @@ final class MainWindow: NSWindowController, NSTableViewDataSource, NSTableViewDe
         super.init(window: w)
         w.delegate = self
         build()
+        w.initialFirstResponder = table
         w.center(); w.setFrameAutosaveName("main")
         openFirst()
     }
@@ -181,7 +182,7 @@ final class MainWindow: NSWindowController, NSTableViewDataSource, NSTableViewDe
             let e = try Editor(c)
             editor = e; learnInto = nil
             e.changed = { [weak self] in self?.refresh() }
-            if !c.builtin { UserDefaults.standard.set(c.name, forKey: MainWindow.lastOpen) }
+            if !c.builtin, Place.isReal { UserDefaults.standard.set(c.name, forKey: MainWindow.lastOpen) }
             fillPicker(); refresh(); table.deselectAll(nil); if table.numberOfRows > 0 { table.scrollRowToVisible(0) }
             if let v = e.newerBuiltin { say("The built-in is newer (version \(v.theirs), this one is \(v.mine)): djay may offer to replace it.") }
             else { say(c.builtin ? "Editing a built-in makes your own copy." : "") }
@@ -204,7 +205,7 @@ final class MainWindow: NSWindowController, NSTableViewDataSource, NSTableViewDe
 
     /// djay may write its own version of the file when it quits, so it is his choice.
     func mayWrite() -> Bool {
-        !Files.djayRunning || ask("djay Pro is running", "It reads the change only after its next start, and it may write over it when it quits.", ["Write Anyway", Names.label("Cancel", "Cancel")]) == 0
+        !Place.isReal || !Files.djayRunning || ask("djay Pro is running", "It reads the change only after its next start, and it may write over it when it quits.", ["Write Anyway", Names.label("Cancel", "Cancel")]) == 0
     }
     @discardableResult
     func save() -> Bool {
@@ -240,7 +241,7 @@ final class MainWindow: NSWindowController, NSTableViewDataSource, NSTableViewDe
     @objc func showTransfer() { guard editor != nil else { return }; sheet = TransferSheet(self); sheet?.open() }
 
     private func toggleAdvanced() { showAdvanced(advancedHeight.constant == 0); UserDefaults.standard.set(advancedHeight.constant > 0, forKey: MainWindow.showAdvanced) }
-    private func showAdvanced(_ on: Bool) {
+    func showAdvanced(_ on: Bool) {
         advancedHeight.constant = on ? 176 : 0
         disclosure.title = Names.label(on ? "midiLearnAdvancedOptionsHide" : "midiLearnAdvancedOptionsShow", on ? "Hide Advanced Control Options" : "Show Advanced Control Options")
         disclosure.image = NSImage(systemSymbolName: on ? "chevron.down" : "chevron.right", accessibilityDescription: nil)

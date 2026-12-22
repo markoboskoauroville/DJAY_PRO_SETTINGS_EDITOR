@@ -20,6 +20,8 @@ enum Place {
     static var resources: URL { djay.appendingPathComponent("Contents/Resources") }
     static var builtins: URL { resources.appendingPathComponent("MIDI Mappings") }
     static var user = url("DJAYMAP_DIR", "~/Music/djay/MIDI Mappings")
+    /// False when a test has pointed the app at copies: djay and the app's own memory are then left out of it.
+    static var isReal: Bool { user.path == (("~/Music/djay/MIDI Mappings" as NSString).expandingTildeInPath) }
     static var backups = url("DJAYMAP_BACKUPS", "~/Library/Application Support/djay Pro Settings Editor (Mantra)/Backups")
     /// djay's settings: a domain name, or the path of a plist (tests).
     static var settings = env["DJAYMAP_SETTINGS"] ?? "com.algoriddim.djay-iphone-free"
