@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency: {group: build, cancel-in-progress: true}
 permissions:
   contents: write
 env:
@@ -14,11 +15,13 @@ env:
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: SIGN=- NO_INSTALL=1 ./build.sh
       - name: Self-test
+        timeout-minutes: 2
         run: '"build/$APP.app/Contents/MacOS/DjayProSettingsEditor" --selftest'
       - name: Pack
         run: cd build && ditto -c -k --keepParent "$APP.app" app.zip
