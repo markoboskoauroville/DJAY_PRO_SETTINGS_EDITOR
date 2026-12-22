@@ -18,7 +18,8 @@ final class Advanced: NSView {
 
     static func number(_ s: String) -> Any? {
         let t = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        return t.isEmpty ? nil : Int(t) ?? Double(t)
+        if let i = Int(t) { return i }
+        return Double(t)
     }
     static func show(_ v: Any?) -> String { v.map { "\($0)" } ?? "" }
 
@@ -42,7 +43,7 @@ final class Advanced: NSView {
         }
         let type = r["midiMessageType"] as? Int ?? 1
         let types: [(String, Any?)] = [(L("midiMessageTypeNoteOnOff", "Note on/off"), 1), (L("midiMessageTypeCC", "Control Change (CC)"), 3), ("Aftertouch", 2), ("Pitch bend", 6)]
-        let channels: [(String, Any?)] = (0..<16).map { n -> (String, Any?) in (L("midiChannel", "Channel") + " \(n + 1)", n) }
+        let channels: [(String, Any?)] = (0..<16).map { (n: Int) -> (String, Any?) in (L("midiChannel", "Channel") + " \(n + 1)", n) }
         let data = r["midiData"] as? Int
         let message = row([
             Choice(type == 0 ? types + [("Note off", 0)] : types, type) { v in e.setControl(i, type: v as? Int ?? 1, channel: r["midiChannel"] as? Int ?? 0, data: data ?? 0) },
