@@ -112,7 +112,8 @@ enum SelfTest {
                 check("a built-in is edited as a copy") {
                     let before = try Data(contentsOf: u.config.url), e = try Editor(u.config)
                     e.setTarget(1, "turntable3"); try e.save()
-                    return !e.config.builtin && e.config.name.hasPrefix("Hercules DJControl Mix Ultra Edit") && fm.fileExists(atPath: e.config.url.path) && (try Data(contentsOf: u.config.url)) == before
+                    let after = try Data(contentsOf: u.config.url)
+                    return !e.config.builtin && e.config.name.hasPrefix("Hercules DJControl Mix Ultra Edit") && fm.fileExists(atPath: e.config.url.path) && after == before
                 }
             }
         }
