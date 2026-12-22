@@ -164,7 +164,7 @@ enum Files {
         guard equal(try load(tmp), d) else { throw Refused("\(u.lastPathComponent) read back differs. Nothing was changed.") }
         let mode = (try? fm.attributesOfItem(atPath: target.path)[.posixPermissions]) ?? 0o644
         try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: tmp.path)
-        guard rename(tmp.path, target.path) == 0 else { throw Refused("\(u.lastPathComponent) could not be written (\(String(cString: strerror(errno)))).") }
+        guard Darwin.rename(tmp.path, target.path) == 0 else { throw Refused("\(u.lastPathComponent) could not be written (\(String(cString: strerror(errno)))).") }
         guard try Data(contentsOf: target) == data else { throw Refused("\(u.lastPathComponent) is not what was written. The backup is in \(saved?.path ?? "-").") }
         return saved
     }
