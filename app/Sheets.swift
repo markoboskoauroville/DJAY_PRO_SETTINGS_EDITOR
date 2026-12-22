@@ -28,7 +28,7 @@ final class ManageSheet: Sheet, NSTableViewDataSource, NSTableViewDelegate {
     private let table = NSTableView()
 
     init(_ w: MainWindow) {
-        super.init(w, size: NSSize(width: 560, height: 420))
+        super.init(w, size: NSSize(width: 620, height: 420))
         table.addTableColumn(NSTableColumn(identifier: .init("name")))
         table.headerView = nil; table.rowHeight = 24; table.backgroundColor = T.bg; table.dataSource = self; table.delegate = self
         table.target = self; table.doubleAction = #selector(rename)
@@ -99,10 +99,14 @@ final class TransferSheet: Sheet {
     private let note = text("", T.sans(12), T.mu)
     private let go = NSStackView()
     private let targets: [Config]
+    private let strangers: Set<Config>
 
     init(_ w: MainWindow) {
         let from = w.editor!
-        let mine = Files.userConfigs().filter { $0 != from.config }
+        let others = Files.userConfigs().filter { $0 != from.config }
+        let near = others.filter { c in (try? Files.load(c.url)).map { Files.sameDevice($0, from.base) } ?? false }
+        let mine = near + others.filter { !near.contains($0) }          // the same controller first
+        strangers = Set(mine).subtracting(near)
         let ids = Files.ids(from.base), ends = Files.endpoints(from.base)
         let built = Files.builtins().filter { $0.config != from.config && (!$0.ids.isDisjoint(with: ids) || !$0.endpoints.isDisjoint(with: ends)) }.map(\.config)
         targets = mine + built
@@ -143,6 +147,7 @@ final class TransferSheet: Sheet {
             let whole = what.value as? Int != 1
             note.stringValue = whole ? "“\(t.name)” gets the same rows. It keeps its name and its device, and is backed up first."
                 : "Each selected row takes the place of the row for the same control in “\(t.name)”; the others are added at its end. It is backed up first."
+            if strangers.contains(t) { note.stringValue += "\nIt is for a different controller." }
             [gap(), cancel, Key("Transfer", main: true) { [weak self] in self?.transfer(t, whole) }].forEach(go.addArrangedSubview)
         }
     }
