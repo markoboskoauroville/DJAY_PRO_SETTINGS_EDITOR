@@ -139,9 +139,9 @@ final class TransferSheet: Sheet {
             note.stringValue = "djay's built-in cannot be changed. Instead, a file of yours is made for this controller and djay is told to use it: "
                 + "djay will show this file's name instead of “(built-in)”. Back to Built-in undoes it. djay has to be closed."
             let device = deviceName(t)
-            let use = Key(StandIn.proven ? "Use Instead of Built-in" : "Not yet proven in djay", main: true) { [weak self] in self?.standIn(t, device) }
+            let use = Key("Use Instead of Built-in", main: true) { [weak self] in self?.standIn(t, device) }
             let back = Key("Back to Built-in") { [weak self] in attempt { try StandIn.back(device); self?.close(); self?.win.say("\(device): back to the earlier setting") } }
-            use.isEnabled = StandIn.proven; back.isEnabled = StandIn.proven && StandIn.saved[device] != nil
+            back.isEnabled = StandIn.saved[device] != nil
             [back, gap(), cancel, use].forEach(go.addArrangedSubview)
         } else {
             let whole = what.value as? Int != 1

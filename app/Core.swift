@@ -366,7 +366,4 @@ enum StandIn {
         try remember(all)
     }
     static var testing: Bool { Place.settings.hasPrefix("/") }
-    /// Until a restart of djay has shown that it takes the setting, the button only says so (step D3).
-    /// The trial itself: `defaults write community.auroville.djayprosettingseditor standInTrial -bool YES`.
-    static var proven: Bool { UserDefaults.standard.bool(forKey: "standInTrial") }
 }
