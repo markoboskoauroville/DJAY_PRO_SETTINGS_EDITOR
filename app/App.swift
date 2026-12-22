@@ -3,7 +3,7 @@
 // work outside of djay Pro without opening it."
 import AppKit
 
-let VERSION = 2
+let VERSION = 3
 let APP_NAME = "djay Pro Settings Editor (Mantra)"
 
 @main

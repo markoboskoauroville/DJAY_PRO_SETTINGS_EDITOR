@@ -23,6 +23,7 @@ enum SelfTest {
         defer { try? fm.removeItem(at: tmp) }
         Place.user = tmp.appendingPathComponent("maps"); Place.backups = tmp.appendingPathComponent("support/Backups")
         Place.settings = tmp.appendingPathComponent("settings.plist").path
+        Files.djayRunning = { false }
         try? fm.createDirectory(at: Place.user, withIntermediateDirectories: true)
         if let files {
             for u in (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: files), includingPropertiesForKeys: nil)) ?? [] where u.pathExtension == Place.ext {
@@ -95,14 +96,40 @@ enum SelfTest {
             let app = tmp.appendingPathComponent("X.app"); try fm.createDirectory(at: app, withIntermediateDirectories: true)
             do { try Files.write(sample, to: app.appendingPathComponent("a.djayMidiMapping")); return false } catch { return error is Refused }
         }
-        check("stand-in for a built-in, and back (scratch settings)") {
-            let k = "Test Device.midiConfiguration"
-            shell("/usr/bin/defaults", ["write", Place.settings, k, "-string", "/old/path"]); shell("/usr/bin/defaults", ["write", Place.settings, k + ".wasBuiltIn", "-bool", "YES"])
-            try StandIn.use(b, for: "Test Device")
-            guard StandIn.get(k) == Place.asDjayStores(b.url), StandIn.get(k + ".wasBuiltIn") == nil else { return false }
+        check("stand-in for a built-in, and back (scratch settings, names with š and ž)") {
+            let k = "Test Device.midiConfiguration", old = "/old/Božić – staro", c = Config.user("Božićni koncert")
+            try Files.write(sample, to: c.url); defer { try? Files.delete(c) }
+            shell("/usr/bin/defaults", ["write", Place.settings, k, "-string", old]); shell("/usr/bin/defaults", ["write", Place.settings, k + ".wasBuiltIn", "-bool", "YES"])
+            try StandIn.use(c, for: "Test Device")
+            guard StandIn.get(k) == Place.asDjayStores(c.url), StandIn.get(k + ".wasBuiltIn") == nil else { return false }
             try StandIn.back("Test Device")
-            return StandIn.get(k) == "/old/path" && StandIn.get(k + ".wasBuiltIn") == "1" && StandIn.saved.isEmpty
+            return StandIn.get(k) == old && StandIn.get(k + ".wasBuiltIn") == "1" && StandIn.saved.isEmpty
         }
+        check("stand-in refused while djay runs, nothing written") {
+            let k = "Test Device.midiConfiguration"
+            shell("/usr/bin/defaults", ["write", Place.settings, k, "-string", "/old/path"])
+            Files.djayRunning = { true }; defer { Files.djayRunning = { false } }
+            var refused = 0
+            do { try StandIn.use(b, for: "Test Device") } catch is Refused { refused += 1 }
+            let untouched = StandIn.get(k) == "/old/path" && StandIn.saved.isEmpty
+            Files.djayRunning = { false }; try StandIn.use(b, for: "Test Device"); Files.djayRunning = { true }
+            do { try StandIn.back("Test Device") } catch is Refused { refused += 1 }
+            let stays = StandIn.get(k) == Place.asDjayStores(b.url) && StandIn.saved["Test Device"]?["path"] == "/old/path"
+            Files.djayRunning = { false }; try StandIn.back("Test Device")
+            return refused == 2 && untouched && stays && StandIn.get(k) == "/old/path"
+        }
+        check("a backup of the old file before every write, rename and delete") {
+            func backups() -> Set<String> { Set((try? fm.contentsOfDirectory(atPath: Place.backups.path)) ?? []) }
+            func kept(_ c: Config, _ f: () throws -> Void) throws -> Bool {
+                let old = try Data(contentsOf: c.url), before = backups(); try f()
+                let new = backups().subtracting(before)
+                return new.count == 1 && (try? Data(contentsOf: Place.backups.appendingPathComponent(new.first!).appendingPathComponent(c.url.lastPathComponent))) == old
+            }
+            let c = Config.user("Backup Test"), d = Config.user("Backup Test 2"); try Files.write(sample, to: c.url)
+            var other = sample; other["version"] = 3
+            return try kept(c) { try Files.write(other, to: c.url) } && kept(c) { _ = try Files.rename(c, to: d.name) } && kept(d) { try Files.delete(d) }
+        }
+        updater(tmp)
         if Names.available {
             check("names and menus from the installed djay") {
                 Names.title("turntable2") == "Deck 2" && Names.title("turntable2.playPause") == "Play / Pause" && Names.title("turntableSelected.playPause") == "Play / Pause"
@@ -111,15 +138,43 @@ enum SelfTest {
             if let u = Files.builtins().first(where: { $0.config.name == "Hercules DJControl Mix Ultra" }) {
                 check("a built-in is edited as a copy") {
                     let before = try Data(contentsOf: u.config.url), e = try Editor(u.config)
-                    e.setTarget(1, "turntable3"); try e.save()
+                    e.setTarget(1, "turntable3")
+                    let taken = e.changedOutside; try Files.write(sample, to: e.config.url); let nowTaken = e.changedOutside   // somebody took the name
+                    try e.save()
                     let after = try Data(contentsOf: u.config.url)
-                    return !e.config.builtin && e.config.name.hasPrefix("Hercules DJControl Mix Ultra Edit") && fm.fileExists(atPath: e.config.url.path) && after == before
+                    return !e.config.builtin && !taken && nowTaken && e.config.name.hasPrefix("Hercules DJControl Mix Ultra Edit") && fm.fileExists(atPath: e.config.url.path) && after == before
                 }
             }
         }
         learn(b)
         window(b)
         return report()
+    }
+
+    /// The start check against a stand-in for gh whose first lookup fails, as on 22.12.2026: the question must still come.
+    static func updater(_ tmp: URL) {
+        let fm = FileManager.default, dir = tmp.appendingPathComponent("updater"), name = (Bundle.main.bundlePath as NSString).lastPathComponent
+        let app = dir.appendingPathComponent(name), gh = dir.appendingPathComponent("gh"), count = dir.appendingPathComponent("lookups")
+        let old = (Updater.gh, Updater.cache, Updater.onNewer)
+        defer { (Updater.gh, Updater.cache, Updater.onNewer) = old }
+        var asked: [Int] = []
+        check("update question comes although the first lookup fails") {
+            try fm.createDirectory(at: app, withIntermediateDirectories: true); try Data("x".utf8).write(to: app.appendingPathComponent("x"))
+            let sh = """
+            #!/bin/sh
+            if [ "$2" = download ]; then exec /usr/bin/ditto -c -k --keepParent "\(app.path)" "$9/app.zip"; fi
+            echo x >> "\(count.path)"
+            [ $(wc -l < "\(count.path)") -gt 1 ] || exit 1
+            echo '{"tagName":"v\(VERSION + 1)","name":"","body":"test"}'
+            """
+            try Data(sh.utf8).write(to: gh); try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh.path)
+            Updater.gh = gh.path; Updater.cache = dir.appendingPathComponent("cache"); Updater.onNewer = { v, _, _ in asked.append(v) }
+            Updater.checkAtStart(delay: 0, retries: [0.2, 0.2])
+            let end = Date().addingTimeInterval(10)
+            while asked.isEmpty, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))       // and only once
+            return asked == [VERSION + 1]
+        }
     }
 
     /// A real virtual CoreMIDI source, private to this process: djay and other programs do not see it.

@@ -142,7 +142,7 @@ final class Editor {
     // MARK: file
 
     var changedOutside: Bool {
-        if isNew { return false }
+        if isNew { return FileManager.default.fileExists(atPath: config.url.path) }   // the name was free when the copy began
         return (try? Data(contentsOf: config.url)) != onDisk
     }
     @discardableResult

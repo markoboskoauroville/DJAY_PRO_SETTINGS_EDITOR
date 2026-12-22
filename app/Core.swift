@@ -186,7 +186,8 @@ enum Files {
         return new
     }
 
-    static var djayRunning: Bool { shell("/usr/bin/pgrep", ["-x", "djay Pro"]).code == 0 }
+    /// A variable so that the self-test can say yes and no without djay.
+    static var djayRunning: () -> Bool = { shell("/usr/bin/pgrep", ["-x", "djay Pro"]).code == 0 }
 
     // MARK: transfer
 
@@ -325,8 +326,9 @@ enum Names {
 /// djay keeps, per device, the path of the configuration it uses: "<device>.midiConfiguration" (and ".wasBuiltIn").
 enum StandIn {
     static func get(_ key: String) -> String? {
-        let r = shell("/usr/bin/defaults", ["read", Place.settings, key])
-        return r.code == 0 ? r.out : nil
+        // "defaults read" shows ž as \u017e, so a path with such a letter came back changed; the export is exact
+        let all = (try? PropertyListSerialization.propertyList(from: Data(shell("/usr/bin/defaults", ["export", Place.settings, "-"]).out.utf8), format: nil)) as? Dict
+        return all?[key] as? String ?? (all?[key] as? NSNumber)?.stringValue
     }
     private static func set(_ key: String, _ v: String?, bool: Bool = false) throws {
         if let v {
@@ -343,8 +345,12 @@ enum StandIn {
         try PropertyListSerialization.data(fromPropertyList: d, format: .xml, options: 0).write(to: file, options: .atomic)
     }
 
+    static func refuseWhileDjayRuns() throws {
+        if Files.djayRunning() { throw Refused("djay Pro is running. Close it first: it writes its settings when it quits.") }
+    }
+
     static func use(_ c: Config, for device: String) throws {
-        if Files.djayRunning && !testing { throw Refused("djay Pro is running. Close it first: it writes its settings when it quits.") }
+        try refuseWhileDjayRuns()
         let k = device + ".midiConfiguration", w = k + ".wasBuiltIn"
         var all = saved
         if all[device] == nil {                               // the first old value is the one to go back to
@@ -357,7 +363,7 @@ enum StandIn {
     }
 
     static func back(_ device: String) throws {
-        if Files.djayRunning && !testing { throw Refused("djay Pro is running. Close it first: it writes its settings when it quits.") }
+        try refuseWhileDjayRuns()
         var all = saved
         guard let old = all[device] else { throw Refused("No earlier setting is stored for \(device).") }
         let k = device + ".midiConfiguration"
@@ -365,5 +371,4 @@ enum StandIn {
         all[device] = nil
         try remember(all)
     }
-    static var testing: Bool { Place.settings.hasPrefix("/") }
 }

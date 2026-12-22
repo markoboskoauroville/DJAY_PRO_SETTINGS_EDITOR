@@ -7,7 +7,8 @@
 // ~/Library/Caches/<bundle id>/update, unpacked and checked, then the question is asked. Yes: a small script waits for
 // this app to quit, swaps the new .app in at the same path (the old one kept until the new one is signed "Mantra Apps",
 // so Accessibility and the other permissions stay), and opens it. Later: nothing changes, the question comes again at the
-// next start. No gh, no network, no newer release: silent.
+// next start. No gh, no newer release: silent. A lookup that FAILED is tried again after 15 s, 1 min and 5 min (22.12.2026:
+// one `gh release view` hung for 31 s at a start, and the single try meant no question at all).
 import AppKit
 
 enum Updater {
@@ -17,35 +18,46 @@ enum Updater {
         static let sign = "Mantra Apps"
     }
 
-    static var busy = false
-    static let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
-    static var cache: URL {
-        let id = Bundle.main.bundleIdentifier ?? APP_NAME
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/\(id)/update")
-    }
+    enum Answer { case newer(Int, URL, String), newest, failed }
+
+    static var busy = false, answered = false
+    static var onNewer: (Int, URL, String) -> Void = { ask(version: $0, newApp: $1, notes: $2) }   // a test listens here
+    static var gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    static var cache = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Caches/\(Bundle.main.bundleIdentifier ?? APP_NAME)/update")
 
     /// Called once from applicationDidFinishLaunching. `manual` (from the settings panel) also says "up to date".
-    static func checkAtStart(delay: Double = 4, manual: Bool = false) {
+    static func checkAtStart(delay: Double = 4, manual: Bool = false, retries: [Double] = [15, 60, 300]) {
         guard !busy else { return }
         busy = true
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
             let found = findAndDownload()
             DispatchQueue.main.async {
                 busy = false
-                if let (v, app, notes) = found { ask(version: v, newApp: app, notes: notes) }
-                else if manual { tell("\(APP_NAME) v\(VERSION) is the newest version.") }
+                switch found {
+                case let .newer(v, app, notes): answered = true; onNewer(v, app, notes)
+                case .newest: answered = true; if manual { tell("\(APP_NAME) v\(VERSION) is the newest version.") }
+                case .failed:
+                    if manual { tell("Could not find out if there is a newer version. Try again in a minute.") }
+                    else if let wait = retries.first {
+                        log("no answer, trying again in \(Int(wait)) s")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                            if !answered { checkAtStart(delay: 0, retries: Array(retries.dropFirst())) }
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// The Latest release; downloaded and unpacked when it is newer. Returns (version, path of the new .app, notes).
-    static func findAndDownload() -> (Int, URL, String)? {
-        guard let gh else { log("no gh on this Mac"); return nil }
+    /// The Latest release; downloaded and unpacked when it is newer. `.newer` = (version, path of the new .app, notes).
+    static func findAndDownload() -> Answer {
+        guard let gh else { log("no gh on this Mac"); return .failed }
         guard let out = run(gh, ["release", "view", "--repo", Config.repo, "--json", "tagName,name,body"]),
               let j = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any],
               let tag = j["tagName"] as? String,
-              let v = Int(tag.filter(\.isNumber)) else { log("no release info"); return nil }
-        guard v > VERSION else { log("v\(VERSION) is the newest (Latest is \(tag))"); return nil }
+              let v = Int(tag.filter(\.isNumber)) else { log("no release info"); return .failed }
+        guard v > VERSION else { log("v\(VERSION) is the newest (Latest is \(tag))"); return .newest }
         let fm = FileManager.default
         let dir = cache.appendingPathComponent(tag)
         let zip = dir.appendingPathComponent(Config.asset)
@@ -58,11 +70,11 @@ enum Updater {
             guard run(gh, ["release", "download", tag, "--repo", Config.repo, "--pattern", Config.asset,
                            "-D", dir.path, "--clobber"]) != nil,
                   run("/usr/bin/ditto", ["-x", "-k", zip.path, unpacked.path]) != nil,
-                  fm.fileExists(atPath: newApp.path) else { log("download of \(tag) failed"); try? fm.removeItem(at: dir); return nil }
+                  fm.fileExists(atPath: newApp.path) else { log("download of \(tag) failed"); try? fm.removeItem(at: dir); return .failed }
         }
         let notes = ((j["body"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         log("v\(v) downloaded, asking")
-        return (v, newApp, notes)
+        return .newer(v, newApp, notes)
     }
 
     static func ask(version v: Int, newApp: URL, notes: String) {

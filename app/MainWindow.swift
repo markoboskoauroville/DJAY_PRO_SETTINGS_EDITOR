@@ -205,7 +205,7 @@ final class MainWindow: NSWindowController, NSTableViewDataSource, NSTableViewDe
 
     /// djay may write its own version of the file when it quits, so it is his choice.
     func mayWrite() -> Bool {
-        !Place.isReal || !Files.djayRunning || ask("djay Pro is running", "It reads the change only after its next start, and it may write over it when it quits.", ["Write Anyway", Names.label("Cancel", "Cancel")]) == 0
+        !Place.isReal || !Files.djayRunning() || ask("djay Pro is running", "It reads the change only after its next start, and it may write over it when it quits.", ["Write Anyway", Names.label("Cancel", "Cancel")]) == 0
     }
     @discardableResult
     func save() -> Bool {

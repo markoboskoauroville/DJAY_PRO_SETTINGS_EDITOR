@@ -63,6 +63,7 @@ final class ManageSheet: Sheet, NSTableViewDataSource, NSTableViewDelegate {
         guard let n = askText("New configuration", "For the same device as “\(e.config.name)”, with no rows.", Files.freeName("New Configuration"), ok: "Create") else { return }
         attempt {
             try Files.checkName(n)
+            guard win.mayWrite() else { return }
             var d = e.base; d["controls"] = [Dict](); d["outputs"] = nil; d["disregardedControls"] = nil; d["name"] = nil
             let c = Config.user(n); try Files.write(d, to: c.url)
             select(c); win.open(c)
@@ -72,6 +73,7 @@ final class ManageSheet: Sheet, NSTableViewDataSource, NSTableViewDelegate {
         guard let c = chosen, let n = askText(Names.label("Duplicate", "Duplicate"), "“\(c.name)” stays as it is.", Files.freeName(c.name + " Copy"), ok: Names.label("Duplicate", "Duplicate")) else { return }
         attempt {
             try Files.checkName(n)
+            guard win.mayWrite() else { return }
             var d = try Files.load(c.url); d["name"] = nil
             let new = Config.user(n); try Files.write(d, to: new.url)
             select(new); win.open(new)
@@ -80,12 +82,13 @@ final class ManageSheet: Sheet, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func rename() {
         guard let c = chosen, let n = askText(Names.label("midiConfigurationRename", "Rename MIDI Configuration"), "If a device in djay uses it, choose it there once more under its new name.", c.name, ok: Names.label("Rename", "Rename")), n != c.name else { return }
         if win.editor?.config == c, win.editor?.dirty == true { _ = ask("Save it first", "“\(c.name)” has changes that are not saved.", ["OK"]); return }
+        guard win.mayWrite() else { return }
         attempt { let new = try Files.rename(c, to: n); select(new); if win.editor?.config == c { win.load(new) } else { win.fillPicker() } }
     }
     private func delete() {
         guard let c = chosen else { return }
         let q = Names.label("midiConfigurationDeleteTitle", "Do you really want to delete the MIDI configuration \"%@\"?").replacingOccurrences(of: "%@", with: c.name)
-        guard ask(q, "A copy goes to the backups first.", [Names.label("Delete", "Delete"), Names.label("Cancel", "Cancel")]) == 0 else { return }
+        guard ask(q, "A copy goes to the backups first.", [Names.label("Delete", "Delete"), Names.label("Cancel", "Cancel")]) == 0, win.mayWrite() else { return }
         attempt {
             try Files.delete(c); select(nil)
             if win.editor?.config == c { win.openFirst() } else { win.fillPicker() }
@@ -169,7 +172,7 @@ final class TransferSheet: Sheet {
     private func standIn(_ t: Config, _ device: String) {
         guard let e = win.editor else { return }
         attempt {
-            if Files.djayRunning { throw Refused("djay Pro is running. Close it first: it writes its settings when it quits.") }
+            try StandIn.refuseWhileDjayRuns()                 // before the new file is made
             let whole = what.value as? Int != 1, b = try Files.load(t.url)
             let rows = win.table.selectedRowIndexes.map { Row.clean(e.rows[$0]) }
             let c = Config.user(Files.freeName("\(t.name) from \(e.config.name)"))
