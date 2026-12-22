@@ -14,7 +14,7 @@ env:
   VERSION_FILE: app/App.swift
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel   # 22.12.2026: no Apple-chip runner to be had; the build is for both chips
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

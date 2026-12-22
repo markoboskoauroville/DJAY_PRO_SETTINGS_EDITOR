@@ -8,8 +8,15 @@ V=$(sed -n 's/^let VERSION = \([0-9]*\)/\1/p' app/App.swift)
 NAME="djay Pro Settings Editor (Mantra)"
 EXE="DjayProSettingsEditor"
 APP="build/$NAME.app"
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -o "$APP/Contents/MacOS/$EXE" app/*.swift
+rm -rf build; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+# both chips, compiled side by side: the workflow can then run (and self-test) on GitHub's Intel or Apple Macs
+for A in arm64 x86_64; do
+  swiftc -O -swift-version 5 -parse-as-library -target $A-apple-macos14.0 -o "build/$A" app/*.swift > "build/$A.log" 2>&1 &
+done
+wait
+cat build/arm64.log
+[ -x build/arm64 ] && [ -x build/x86_64 ] || { cat build/x86_64.log; echo "the app did not build"; exit 1; }
+lipo -create build/arm64 build/x86_64 -output "$APP/Contents/MacOS/$EXE"
 [ -x "$APP/Contents/MacOS/$EXE" ] || { echo "the app did not build"; exit 1; }
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
